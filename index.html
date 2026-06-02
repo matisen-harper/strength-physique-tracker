@@ -1,0 +1,780 @@
+<!-- shared/tools/fitness/src/index.html -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+<meta name="theme-color" content="#0f1115"/>
+<title>Strength &amp; Physique Tracker</title>
+<style>/* shared/tools/fitness/src/styles.css */
+:root{--bg:#0f1115;--card:#1a1d24;--track:#2a2f3a;--accent:#4ade80;--accent2:#38bdf8;--text:#e7e9ee;--muted:#9aa3b2;--danger:#f87171;}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 -apple-system,system-ui,sans-serif;padding-bottom:72px}
+#topbar{display:flex;align-items:center;gap:12px;padding:14px 16px;position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--track);z-index:10}
+#topbar h1{font-size:16px;margin:0;font-weight:600}
+#streak-chip{background:var(--card);padding:4px 10px;border-radius:999px;font-weight:700}
+#app{padding:16px;max-width:680px;margin:0 auto}
+.card{background:var(--card);border-radius:14px;padding:16px;margin:0 0 14px}
+.card h2{margin:0 0 10px;font-size:15px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+button{font:inherit;color:var(--text);background:var(--track);border:0;border-radius:10px;padding:12px 16px;cursor:pointer}
+button.primary{background:var(--accent);color:#04210f;font-weight:700;width:100%;font-size:18px;padding:18px}
+button.qa{flex:1;font-size:18px;font-weight:700}
+input,select,textarea{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--track);border-radius:10px;padding:12px;width:100%}
+label{display:block;color:var(--muted);font-size:13px;margin:10px 0 4px}
+.row{display:flex;gap:10px}.row>*{flex:1}
+.bar{background:var(--track);border-radius:999px;height:10px;overflow:hidden}
+.bar-fill{height:100%;background:linear-gradient(90deg,var(--accent2),var(--accent))}
+.ring-label{fill:var(--text);font-size:16px;font-weight:700}
+.spark{width:100%;height:48px}
+.goal{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--track)}
+.goal:last-child{border:0}.goal .meta{flex:1}.goal .val{font-variant-numeric:tabular-nums;font-weight:700;text-align:right}
+.muted{color:var(--muted)}.danger{color:var(--danger)}.center{text-align:center}
+.workout{margin:14px 0 0;padding-left:20px}.workout li{margin:7px 0;font-size:17px;line-height:1.35}
+#tabbar{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--track)}
+#tabbar button{flex:1;background:none;border-radius:0;font-size:11px;padding:8px 2px;color:var(--muted)}
+#tabbar button.active{color:var(--accent)}
+#tabbar button span{display:block;font-size:20px;line-height:1.1}
+.pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;background:var(--track)}
+.pill.red{background:#7f1d1d;color:#fecaca}.pill.green{background:#14532d;color:#bbf7d0}.pill.amber{background:#78350f;color:#fde68a}
+</style>
+</head>
+<body>
+<header id="topbar"><span id="streak-chip">🔥 0</span><h1>Strength &amp; Physique</h1></header>
+<main id="app"></main>
+<nav id="tabbar"></nav>
+<script>(function(){
+// shared/tools/fitness/lib/defaults.js
+const DEFAULT_GOALS = [
+  { key:'ohp',        label:'Overhead Press',  baseline:null, current:null, target:225,  unit:'lb',   direction:'up' },
+  { key:'bench',      label:'Bench Press',     baseline:null, current:null, target:315,  unit:'lb',   direction:'up' },
+  { key:'squat',      label:'Back Squat',      baseline:null, current:null, target:405,  unit:'lb',   direction:'up' },
+  { key:'frontSquat', label:'Front Squat',     baseline:null, current:null, target:315,  unit:'lb',   direction:'up' },
+  { key:'deadlift',   label:'Deadlift (bar)',  baseline:null, current:null, target:485,  unit:'lb',   direction:'up' },
+  { key:'chinups',    label:'Strict Chin-ups', baseline:2,    current:2,    target:20,   unit:'reps', direction:'up' },
+  { key:'run10k',     label:'10K Run',         baseline:null, current:null, target:3600, unit:'sec',  direction:'down' },
+  { key:'curl',       label:'Barbell Curl',    baseline:null, current:null, target:135,  unit:'lb',   direction:'up' },
+  { key:'bodyweight', label:'Bodyweight',      baseline:225,  current:225,  target:187,  unit:'lb',   direction:'down' },
+];
+
+// Pre-lift general warm-up shown on strength days (static stretching is post-workout).
+const WARMUP = [
+  '5 min easy rower to raise core temp',
+  'Ankle dorsiflexion prep: knee-to-wall ×10/side + banded ankle mobs',
+  'Leg swings + hip openers ×10/side',
+  'Arm circles + band pull-aparts ×15',
+  'Then the per-lift warm-up ramps below',
+];
+
+// Exercise kinds: 'main' (calibrated from 1RM), 'accessory' (rep target, free log),
+// 'cardio'/'mobility' (done check). Main lifts carry sets/reps/pct/increment.
+const WEEK_TEMPLATE = [
+  { dow:0, type:'conditioning', focus:'Long easy row/run + mobility', easy:'Recovery walk + mobility flow',
+    exercises:[
+      { name:'Rower or easy run 30–45 min (zone-2)', kind:'cardio' },
+      { name:'Full mobility flow', kind:'mobility' },
+      { name:'Ankle rehab touch-up', kind:'mobility' },
+    ] },
+  { dow:1, type:'lower', focus:'Lower — squat focus', easy:'Hips/ankle mobility + light goblet squats',
+    exercises:[
+      { name:'Back squat', kind:'main', liftKey:'squat', sets:5, reps:5, pct:0.70, increment:10 },
+      { name:'Hex-bar or DB RDL', kind:'accessory', sets:3, reps:8 },
+      { name:'Walking lunges / split squats', kind:'accessory', sets:3, reps:10, perLeg:true },
+      { name:'Calf raises', kind:'accessory', sets:4, reps:12 },
+      { name:'Hanging leg raises', kind:'accessory', sets:3, reps:12 },
+    ] },
+  { dow:2, type:'conditioning', focus:'Easy row/run + core', easy:'Zone-2 row 20 min + core',
+    exercises:[
+      { name:'Rower zone-2 25–35 min', kind:'cardio' },
+      { name:'KB carries (suitcase/farmer) 4×40 m', kind:'accessory', sets:4, reps:40 },
+      { name:'Side plank / pallof press', kind:'mobility' },
+    ] },
+  { dow:3, type:'upper', focus:'Upper — press focus', easy:'Band shoulder work + mace flow',
+    exercises:[
+      { name:'Overhead press', kind:'main', liftKey:'ohp', sets:5, reps:5, pct:0.70, increment:5 },
+      { name:'Chin-ups (band-assisted ok)', kind:'accessory', sets:4, reps:'AMRAP' },
+      { name:'DB lateral + rear-delt raises', kind:'accessory', sets:3, reps:15 },
+      { name:'Turkish get-ups', kind:'accessory', sets:3, reps:3, perSide:true },
+      { name:'Barbell curl', kind:'main', liftKey:'curl', sets:3, reps:8, pct:0.65, increment:5 },
+    ] },
+  { dow:4, type:'mobility', focus:'Mobility / ankle rehab + easy row', easy:'Ankle rehab protocol + easy row',
+    exercises:[
+      { name:'Ankle dorsiflexion protocol (knee-to-wall, calf/soleus)', kind:'mobility' },
+      { name:'Hip mobility + mace flow', kind:'mobility' },
+      { name:'Easy rower 20 min', kind:'cardio' },
+    ] },
+  { dow:5, type:'lower', focus:'Lower — deadlift focus (hex bar builder)', easy:'KB swings + carries (light)',
+    exercises:[
+      { name:'Deadlift (straight bar)', kind:'main', liftKey:'deadlift', sets:3, reps:3, pct:0.80, increment:10 },
+      { name:'Front squat (ankle permitting)', kind:'main', liftKey:'frontSquat', sets:3, reps:5, pct:0.65, increment:5 },
+      { name:'Nordic or band leg curls', kind:'accessory', sets:3, reps:8 },
+      { name:'Calf raises', kind:'accessory', sets:4, reps:12 },
+    ] },
+  { dow:6, type:'upper', focus:'Upper — bench + pull focus', easy:'Pull-up practice + band rows',
+    exercises:[
+      { name:'Bench press', kind:'main', liftKey:'bench', sets:5, reps:5, pct:0.70, increment:5 },
+      { name:'Barbell or DB rows', kind:'accessory', sets:4, reps:8 },
+      { name:'Incline DB press', kind:'accessory', sets:3, reps:10 },
+      { name:'DB / hammer curls', kind:'accessory', sets:3, reps:10 },
+      { name:'Face pulls', kind:'accessory', sets:3, reps:15 },
+    ] },
+];
+function defaultState() {
+  return {
+    schemaVersion: 2,
+    profile:   { height:"5'11\"", bodyweightHistory:[], measurements:[], ankleKneeToWall:[] },
+    baseline:  null,
+    goals:     structuredClone(DEFAULT_GOALS),
+    program:   { phase:0, startDateISO:null, weekTemplate:structuredClone(WEEK_TEMPLATE) },
+    prescriptions: {},
+    sessions:  [],
+    streak:    { current:0, longest:0, lastDate:null },
+    nutrition: { proteinTarget:188, waterTarget:128, waterUnit:'oz', glassSize:16, bottleSize:32, log:[] },
+  };
+}
+
+
+// shared/tools/fitness/lib/calc.js
+// Pure calculation functions. No DOM, no globals, no side effects.
+function epley1RM(weight, reps) {
+  if (!(weight > 0) || !(reps >= 1)) return null;
+  if (reps === 1) return weight;
+  return Math.round(weight * (1 + reps / 30) * 10) / 10;
+}
+function goalProgress(baseline, current, target, direction = 'up') {
+  if (baseline == null || current == null) return 0;
+  const num   = direction === 'down' ? (baseline - current) : (current - baseline);
+  const denom = direction === 'down' ? (baseline - target)  : (target - baseline);
+  if (denom <= 0) return current === target ? 100 : 0;
+  return Math.max(0, Math.min(100, Math.round((num / denom) * 100)));
+}
+function proteinTarget(targetBodyweightLb) {
+  if (!(targetBodyweightLb > 0)) return null;
+  return Math.round(targetBodyweightLb * 1.0);
+}
+
+// Whole-day difference between two YYYY-MM-DD strings (b - a), UTC-noon to dodge DST.
+function daysBetween(aISO, bISO) {
+  const a = new Date(aISO + 'T12:00:00Z').getTime();
+  const b = new Date(bISO + 'T12:00:00Z').getTime();
+  return Math.round((b - a) / 86400000);
+}
+function streakUpdate(streak, todayISO) {
+  const { current, longest, lastDate } = streak;
+  if (lastDate === todayISO) return { current, longest, lastDate };
+  const gap = lastDate ? daysBetween(lastDate, todayISO) : null;
+  const next = gap === 1 ? current + 1 : 1;
+  return { current: next, longest: Math.max(longest, next), lastDate: todayISO };
+}
+function adherenceRate(log, field, windowDays, todayISO) {
+  const inWindow = log.filter(e => {
+    const d = daysBetween(e.date, todayISO);
+    return d >= 0 && d < windowDays;
+  });
+  if (inWindow.length === 0) return 0;
+  const hits = inWindow.filter(e => e[field]).length;
+  return Math.round((hits / inWindow.length) * 100);
+}
+
+const CONSERVATISM = 1.5; // gains slow over time; pad the naive linear estimate
+function projectTimeline(baseline, current, target, elapsedWeeks, direction = 'up') {
+  if (!(elapsedWeeks > 0)) return null;
+  const made      = direction === 'down' ? (baseline - current) : (current - baseline);
+  const remaining = direction === 'down' ? (current - target)  : (target - current);
+  if (remaining <= 0) return 0;
+  if (made <= 0) return null;
+  const ratePerWeek = made / elapsedWeeks;
+  return Math.ceil((remaining / ratePerWeek) * CONSERVATISM);
+}
+function sessionForDay(weekTemplate, dateISO, readiness = 'green') {
+  const dow = new Date(dateISO + 'T12:00:00Z').getUTCDay();
+  const day = weekTemplate.find(d => d.dow === dow) || weekTemplate[0];
+  const red = readiness === 'red';
+  return {
+    dow,
+    type: day.type,
+    focus: red ? day.easy : day.focus,
+    exercises: red ? [{ name: day.easy, kind: 'mobility' }] : (day.exercises || []),
+    autoregulated: red,
+  };
+}
+
+
+// shared/tools/fitness/lib/prescribe.js
+// Pure prescription/progression logic. Depends only on calc.epley1RM.
+
+function roundToPlate(w, step = 5) {
+  if (!(w > 0)) return 0;
+  return Math.round(w / step) * step;
+}
+function workingWeight(oneRM, pct, step = 5) {
+  if (!(oneRM > 0) || !(pct > 0)) return null;
+  return roundToPlate(oneRM * pct, step);
+}
+
+// Warm-up ramp toward a working weight: empty bar, then 50/70/85%.
+// Drops any step that isn't strictly heavier than the previous (e.g. for light lifts).
+function warmupRamp(workWeight, bar = 45) {
+  if (!(workWeight > 0)) return [];
+  const spec = [
+    { label: 'Empty bar', pct: 0, reps: 10 },
+    { pct: 0.5, reps: 5 },
+    { pct: 0.7, reps: 3 },
+    { pct: 0.85, reps: 2 },
+  ];
+  const out = [];
+  for (const s of spec) {
+    const weight = s.pct === 0 ? bar : Math.max(bar, roundToPlate(workWeight * s.pct));
+    if (out.length && weight <= out[out.length - 1].weight) continue;
+    out.push({ weight, reps: s.reps, label: s.label || null });
+  }
+  return out;
+}
+function shouldProgress(prescribed, loggedSets) {
+  if (!prescribed || !Array.isArray(loggedSets)) return false;
+  if (loggedSets.length < prescribed.sets) return false;
+  return loggedSets.slice(0, prescribed.sets).every(s => Number(s.reps) >= prescribed.reps);
+}
+function progressWeight(w, increment) {
+  return w + increment;
+}
+
+// Best estimated 1RM across a set of logged {weight,reps} (Epley).
+function bestEst1RM(loggedSets) {
+  if (!Array.isArray(loggedSets) || loggedSets.length === 0) return null;
+  let best = null;
+  for (const s of loggedSets) {
+    const e = epley1RM(Number(s.weight), Number(s.reps));
+    if (e != null && (best == null || e > best)) best = e;
+  }
+  return best;
+}
+
+// Derived est-1RM time series for one lift, from logged sets across sessions. DRY: no separate store.
+function liftSeries(sessions, liftKey) {
+  const out = [];
+  for (const sess of sessions || []) {
+    const entry = (sess.entries || []).find(e => e.key === liftKey);
+    if (!entry) continue;
+    const e = bestEst1RM(entry.logged);
+    if (e != null) out.push({ date: sess.date, est1RM: e });
+  }
+  return out.sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
+
+// shared/tools/fitness/src/charts.js
+// Pure functions returning SVG markup strings. No deps, no DOM.
+function ring(pct, size = 72, stroke = 8) {
+  const r = (size - stroke) / 2, c = 2 * Math.PI * r, off = c * (1 - Math.max(0, Math.min(100, pct)) / 100);
+  return `<svg viewBox="0 0 ${size} ${size}" class="ring" width="${size}" height="${size}">
+    <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="var(--track)" stroke-width="${stroke}"/>
+    <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="var(--accent)" stroke-width="${stroke}"
+      stroke-dasharray="${c}" stroke-dashoffset="${off}" stroke-linecap="round"
+      transform="rotate(-90 ${size/2} ${size/2})"/>
+    <text x="50%" y="52%" text-anchor="middle" dominant-baseline="middle" class="ring-label">${Math.round(pct)}%</text>
+  </svg>`;
+}
+function sparkline(values, w = 240, h = 48) {
+  const nums = values.filter(v => typeof v === 'number');
+  if (nums.length < 2) return `<svg viewBox="0 0 ${w} ${h}" class="spark"></svg>`;
+  const min = Math.min(...nums), max = Math.max(...nums), span = max - min || 1;
+  const pts = nums.map((v, i) => {
+    const x = (i / (nums.length - 1)) * (w - 4) + 2;
+    const y = h - 2 - ((v - min) / span) * (h - 4);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+  return `<svg viewBox="0 0 ${w} ${h}" class="spark" preserveAspectRatio="none">
+    <polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2"/></svg>`;
+}
+function progressBar(pct) {
+  const p = Math.max(0, Math.min(100, pct));
+  return `<div class="bar"><div class="bar-fill" style="width:${p}%"></div></div>`;
+}
+
+
+// shared/tools/fitness/lib/storage.js
+
+
+const KEY = 'fitnessTracker';
+const SCHEMA = 2;
+
+// Upgrade older states in place. v1 had string exercises and no prescriptions.
+function migrate(state) {
+  if (!state || typeof state !== 'object') return state;
+  if (state.schemaVersion === 1) {
+    state.program = state.program || {};
+    state.program.weekTemplate = structuredClone(WEEK_TEMPLATE); // rebuild with structured exercises
+    if (!state.prescriptions || typeof state.prescriptions !== 'object') state.prescriptions = {};
+    state.schemaVersion = 2;
+  }
+  return state;
+}
+
+function validate(state) {
+  if (!state || typeof state !== 'object') throw new Error('Invalid state: not an object');
+  if (state.schemaVersion !== SCHEMA) throw new Error('Invalid/unsupported schemaVersion');
+  if (!Array.isArray(state.goals)) throw new Error('Invalid state: goals missing');
+  if (!Array.isArray(state.sessions)) throw new Error('Invalid state: sessions missing');
+  if (!state.profile || !Array.isArray(state.profile.bodyweightHistory)) throw new Error('Invalid state: profile missing');
+  if (!state.program || !Array.isArray(state.program.weekTemplate)) throw new Error('Invalid state: program missing');
+  if (!state.prescriptions || typeof state.prescriptions !== 'object') throw new Error('Invalid state: prescriptions missing');
+  if (!state.streak || typeof state.streak.current !== 'number') throw new Error('Invalid state: streak missing');
+  if (!state.nutrition || !Array.isArray(state.nutrition.log)) throw new Error('Invalid state: nutrition missing');
+  return state;
+}
+function createStorage(backend) {
+  return {
+    load() {
+      const raw = backend.getItem(KEY);
+      if (!raw) return defaultState();
+      try { return validate(migrate(JSON.parse(raw))); }
+      catch { backend.setItem(KEY + '.corrupt', raw); return defaultState(); }
+    },
+    save(state) { backend.setItem(KEY, JSON.stringify(state)); },
+    exportJSON(state) { return JSON.stringify(state, null, 2); },
+    importJSON(json) { return validate(migrate(JSON.parse(json))); },
+  };
+}
+
+
+// shared/tools/fitness/src/app.js
+function getBackend(){
+  try {
+    const t = '__probe__';
+    window.localStorage.setItem(t, '1');
+    window.localStorage.removeItem(t);
+    return window.localStorage;
+  } catch (e) {
+    alert("Heads up: this browser blocks local storage for opened files, so your data won't persist between sessions. For persistence, open this file in Safari or serve it from a local web server.");
+    const m = {};
+    return { getItem:k=>(k in m?m[k]:null), setItem:(k,v)=>{m[k]=String(v);}, removeItem:k=>{delete m[k];} };
+  }
+}
+const storage = createStorage(getBackend());
+let state = storage.load();
+
+const todayISO = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+};
+function setState(mut){
+  mut(state);
+  try { storage.save(state); }
+  catch (e) { alert('Could not save (browser storage may be full). Export your data from More → Export to back it up. ' + e.message); }
+  render();
+}
+
+const TABS = [
+  { id:'today',    icon:'📅', label:'Today' },
+  { id:'goals',    icon:'🎯', label:'Goals' },
+  { id:'fuel',     icon:'💧', label:'Fuel' },
+  { id:'progress', icon:'📈', label:'Progress' },
+  { id:'more',     icon:'⋯',  label:'More' },
+];
+function route(){ return (location.hash.replace('#','') || 'today'); }
+
+const SCREENS = {};
+const ACTIONS = {};
+
+function render(){
+  const r = route();
+  document.getElementById('streak-chip').textContent = '🔥 ' + state.streak.current;
+  document.getElementById('app').innerHTML = (SCREENS[r] || SCREENS.today)();
+  const tb = document.getElementById('tabbar');
+  tb.innerHTML = TABS.map(t =>
+    `<button data-go="${t.id}" class="${r===t.id?'active':''}"><span>${t.icon}</span>${t.label}</button>`).join('');
+}
+
+document.addEventListener('click', e => {
+  const go = e.target.closest('[data-go]'); if (go){ location.hash = go.dataset.go; return; }
+  const act = e.target.closest('[data-act]'); if (act){ (ACTIONS[act.dataset.act]||(()=>{}))(act, e); }
+});
+window.addEventListener('hashchange', render);
+
+// ---- shared helpers ----
+function fuelToday(){
+  const d = todayISO();
+  return state.nutrition.log.find(x=>x.date===d)
+    || { date:d, proteinGrams:0, waterAmount:0, hitProtein:false, hitWater:false };
+}
+function upsertFuel(mut){
+  const d = todayISO();
+  setState(s => {
+    let row = s.nutrition.log.find(x=>x.date===d);
+    if (!row){ row = { date:d, proteinGrams:0, waterAmount:0, hitProtein:false, hitWater:false }; s.nutrition.log.push(row); }
+    mut(row, s.nutrition);
+    row.hitProtein = row.proteinGrams >= s.nutrition.proteinTarget;
+    row.hitWater   = row.waterAmount  >= s.nutrition.waterTarget;
+  });
+}
+function fmtGoalVal(g, v){
+  if (v == null) return '—';
+  if (g.unit === 'sec'){ const m=Math.floor(v/60), s=v%60; return `${m}:${String(s).padStart(2,'0')}`; }
+  return v + ' ' + g.unit;
+}
+function elapsedWeeks(){
+  const start = state.program.startDateISO; if (!start) return 0;
+  return Math.max(0, daysBetween(start, todayISO()) / 7);
+}
+
+const DOW = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const ASSESS_LIFTS = [
+  { key:'ohp', label:'Overhead Press' }, { key:'bench', label:'Bench Press' },
+  { key:'squat', label:'Back Squat' }, { key:'frontSquat', label:'Front Squat' },
+  { key:'deadlift', label:'Deadlift' }, { key:'curl', label:'Barbell Curl' },
+];
+const MAIN_KEYS = ['squat','bench','ohp','deadlift','frontSquat','curl'];
+
+function schemeFor(weekTemplate, liftKey){
+  for (const day of weekTemplate){
+    const ex = (day.exercises||[]).find(e=>e.kind==='main' && e.liftKey===liftKey);
+    if (ex) return { sets:ex.sets, reps:ex.reps, pct:ex.pct, increment:ex.increment };
+  }
+  return null;
+}
+function upsertTodayRow(s){
+  const d = todayISO();
+  let row = s.sessions.find(x=>x.date===d);
+  if (!row){ row = { date:d, readiness:'green', completed:false, entries:[] }; s.sessions.push(row); }
+  if (!row.entries) row.entries = [];
+  return row;
+}
+function renderExercise(ex, i, row){
+  if (ex.kind==='cardio' || ex.kind==='mobility'){
+    return `<div class="card"><b>${ex.name}</b> <span class="pill">${ex.kind}</span></div>`;
+  }
+  const key = ex.liftKey || ex.name;
+  const e = row ? (row.entries||[]).find(x=>x.key===key) : null;
+  const logged = e ? e.logged : [];
+  const presc = ex.kind==='main' ? state.prescriptions[ex.liftKey] : null;
+  const w = presc ? presc.workingWeight : null;
+  const repsTxt = ex.perLeg ? ex.reps+'/leg' : ex.perSide ? ex.reps+'/side' : ex.reps;
+  const head = ex.kind==='main'
+    ? (w ? `${ex.name} — ${ex.sets}×${repsTxt} @ ${w} lb`
+         : `${ex.name} — ${ex.sets}×${repsTxt} <span class="muted">(assess to calibrate)</span>`)
+    : `${ex.name} — ${ex.sets}×${repsTxt}`;
+  const ramp = w ? `<details><summary class="muted">warm-up ramp</summary><div class="muted" style="margin-top:6px">${
+      warmupRamp(w).map(s=>`${s.label?s.label:s.weight+' lb'}×${s.reps}`).join(' · ')}</div></details>` : '';
+  const chips = logged.length ? `<div style="margin:8px 0">${logged.map(l=>`<span class="pill">${l.weight}×${l.reps}</span>`).join(' ')}</div>` : '';
+  const prescribedBtn = (ex.kind==='main' && w && logged.length===0)
+    ? `<div style="margin-top:8px"><button data-act="logPrescribed" data-key="${key}" data-name="${ex.name}">✓ as prescribed (${presc.sets}×${presc.reps} @ ${w})</button></div>` : '';
+  const log = `<div class="row" style="margin-top:8px">
+      <input id="lw-${i}" type="number" inputmode="decimal" placeholder="wt"/>
+      <input id="lr-${i}" type="number" inputmode="numeric" placeholder="reps"/>
+      <button data-act="logSet" data-idx="${i}" data-key="${key}" data-name="${ex.name}">+ set</button>
+    </div>`;
+  return `<div class="card"><b>${head}</b>${ramp}${chips}${prescribedBtn}${log}</div>`;
+}
+
+// ---- screens ----
+SCREENS.today = () => {
+  const d = todayISO();
+  const row = state.sessions.find(s=>s.date===d);
+  const readiness = (row||{}).readiness || 'green';
+  const sess = sessionForDay(state.program.weekTemplate, d, readiness);
+  const done = state.streak.lastDate === d;
+  const hasMain = sess.exercises.some(e=>e.kind==='main');
+  const warmup = (!sess.autoregulated && hasMain)
+    ? `<details class="card"><summary><b>Warm-up</b> <span class="muted">(tap to expand)</span></summary>
+        <ul class="workout">${WARMUP.map(w=>`<li>${w}</li>`).join('')}</ul></details>` : '';
+  const items = sess.exercises.map((ex,i)=>renderExercise(ex,i,row)).join('');
+  return `
+  <div class="card">
+    <h2>Readiness</h2>
+    <div class="row">
+      ${['green','amber','red'].map(r=>`<button data-act="setReadiness" data-r="${r}"
+        class="${readiness===r?'pill '+r:''}">${r[0].toUpperCase()+r.slice(1)}</button>`).join('')}
+    </div>
+    <p class="muted" style="margin:10px 0 0">Set by feel or your Whoop recovery. Red swaps to the easy version — never a skipped day.</p>
+  </div>
+  <div class="card">
+    <h2>Today · ${DOW[sess.dow]}</h2>
+    <p style="font-size:20px;font-weight:700;margin:.2em 0">${sess.focus}</p>
+    <span class="pill">${sess.type}</span>${sess.autoregulated?' <span class="pill red">autoregulated</span>':''}
+  </div>
+  ${warmup}
+  ${items}
+  <div class="card">
+    ${done
+      ? '<p class="center" style="font-size:18px">✅ Logged today. Streak safe.</p>'
+      : '<button class="primary" data-act="completeDay">Mark today done 🔥</button>'}
+  </div>`;
+};
+
+SCREENS.fuel = () => {
+  const n = state.nutrition, f = fuelToday();
+  const bw = state.profile.bodyweightHistory.slice(-1)[0];
+  const pPct = Math.min(100, Math.round(f.proteinGrams / n.proteinTarget * 100));
+  const wPct = Math.min(100, Math.round(f.waterAmount  / n.waterTarget  * 100));
+  return `
+  <div class="card center">
+    <h2>Protein</h2>
+    ${ring(pPct)}
+    <p><b>${f.proteinGrams}</b> / ${n.proteinTarget} g ${f.hitProtein?'✅':''}</p>
+    <div class="row">
+      <button class="qa" data-act="addProtein" data-g="25">+25</button>
+      <button class="qa" data-act="addProtein" data-g="40">+40</button>
+      <button class="qa" data-act="addProtein" data-g="-25">−25</button>
+    </div>
+  </div>
+  <div class="card center">
+    <h2>Water (${n.waterUnit})</h2>
+    ${ring(wPct)}
+    <p><b>${f.waterAmount}</b> / ${n.waterTarget} ${n.waterUnit} ${f.hitWater?'✅':''}</p>
+    <div class="row">
+      <button class="qa" data-act="addWater" data-a="${n.glassSize}">+Glass (${n.glassSize})</button>
+      <button class="qa" data-act="addWater" data-a="${n.bottleSize}">+Bottle (${n.bottleSize})</button>
+      <button class="qa" data-act="addWater" data-a="-${n.glassSize}">−${n.glassSize}</button>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Bodyweight</h2>
+    <p class="muted">Latest: ${bw?bw.lb+' lb ('+bw.date+')':'—'} · target ${state.goals.find(g=>g.key==='bodyweight').target} lb</p>
+    <label>Log today's weight (lb)</label>
+    <div class="row"><input id="bw-in" type="number" inputmode="decimal" placeholder="e.g. 222.5"/>
+      <button data-act="logBodyweight">Save</button></div>
+  </div>`;
+};
+
+SCREENS.goals = () => {
+  const wks = elapsedWeeks();
+  const rows = state.goals.map(g => {
+    const pct = goalProgress(g.baseline, g.current, g.target, g.direction);
+    const eta = projectTimeline(g.baseline, g.current, g.target, wks, g.direction);
+    const etaTxt = g.current==null ? 'assess first'
+      : eta === 0 ? 'achieved 🎉'
+      : eta == null ? 'need more data'
+      : `~${eta} wk`;
+    return `<div class="goal">
+      <div class="meta">
+        <b>${g.label}</b> <span class="muted">${fmtGoalVal(g,g.current)} → ${fmtGoalVal(g,g.target)}</span>
+        ${progressBar(pct)}
+      </div>
+      <div class="val">${pct}%<br><span class="muted" style="font-size:12px">${etaTxt}</span></div>
+    </div>`;
+  }).join('');
+  return `<div class="card"><h2>Goals</h2>${rows}
+    <p class="muted center" style="margin-top:12px">Timelines are conservative and recompute from your real rate each week.</p></div>`;
+};
+
+SCREENS.progress = () => {
+  const d = todayISO();
+  const bw = state.profile.bodyweightHistory.map(x=>x.lb);
+  const pAdh = adherenceRate(state.nutrition.log, 'hitProtein', 7, d);
+  const wAdh = adherenceRate(state.nutrition.log, 'hitWater', 7, d);
+  const done7 = state.sessions.filter(s=>s.completed && daysBetween(s.date,d)>=0 && daysBetween(s.date,d)<7).length;
+  return `
+  <div class="card"><h2>Streak</h2>
+    <p style="font-size:28px;font-weight:800;margin:0">🔥 ${state.streak.current} days</p>
+    <p class="muted">Longest: ${state.streak.longest} · Sessions last 7 days: ${done7}/7</p>
+  </div>
+  <div class="card"><h2>Bodyweight trend</h2>
+    ${bw.length>1 ? sparkline(bw) : '<p class="muted">Log a few weigh-ins to see the trend.</p>'}
+    <p class="muted">${bw.length?('Latest '+bw.slice(-1)[0]+' lb'):''}</p>
+  </div>
+  ${(() => {
+    const charts = MAIN_KEYS.map(k => {
+      const series = liftSeries(state.sessions, k).map(p=>p.est1RM);
+      if (!series.length) return '';
+      const g = state.goals.find(x=>x.key===k);
+      const latest = series[series.length-1];
+      return `<div style="margin:10px 0"><b>${g.label}</b> <span class="muted">est 1RM · ${latest} lb → ${g.target}</span>
+        ${series.length>1 ? sparkline(series) : ''}</div>`;
+    }).filter(Boolean).join('');
+    return charts ? `<div class="card"><h2>Strength trend (logged)</h2>${charts}</div>` : '';
+  })()}
+  <div class="card"><h2>7-day adherence</h2>
+    <div class="row center">
+      <div><div class="val" style="font-size:24px">${pAdh}%</div><div class="muted">Protein</div></div>
+      <div><div class="val" style="font-size:24px">${wAdh}%</div><div class="muted">Water</div></div>
+    </div>
+  </div>`;
+};
+
+SCREENS.more = () => `
+  <div class="card"><h2>More</h2>
+    <button data-go="assess" style="width:100%;margin-bottom:10px">🧪 Run / re-run assessment</button>
+    <button data-go="history" style="width:100%;margin-bottom:10px">📜 History</button>
+    <button data-act="exportData" style="width:100%;margin-bottom:10px">⬇️ Export data (JSON)</button>
+    <label>Import data (paste JSON)</label>
+    <textarea id="import-box" rows="4"></textarea>
+    <button data-act="importData" style="width:100%;margin-top:8px">⬆️ Import</button>
+  </div>`;
+
+SCREENS.assess = () => `
+  <div class="card"><h2>Assessment</h2>
+    <p class="muted">Enter a comfortable working weight and the max clean reps you got. We estimate your 1RM (Epley) — no maxing out.</p>
+    ${ASSESS_LIFTS.map(l=>`<label>${l.label}</label>
+      <div class="row">
+        <input id="aw-${l.key}" type="number" inputmode="decimal" placeholder="weight (lb)"/>
+        <input id="ar-${l.key}" type="number" inputmode="numeric" placeholder="reps"/>
+      </div>`).join('')}
+    <label>Max strict chin-ups (one set)</label>
+    <input id="a-chin" type="number" inputmode="numeric" placeholder="reps"/>
+    <label>Bodyweight (lb)</label>
+    <input id="a-bw" type="number" inputmode="decimal" placeholder="e.g. 225"/>
+    <label>Ankle knee-to-wall — left / right (cm)</label>
+    <div class="row"><input id="a-ankle-l" type="number" placeholder="L"/><input id="a-ankle-r" type="number" placeholder="R"/></div>
+    <label>10K time trial — min / sec (optional, once running base returns)</label>
+    <div class="row"><input id="a-run-m" type="number" inputmode="numeric" placeholder="min"/><input id="a-run-s" type="number" inputmode="numeric" placeholder="sec"/></div>
+    <label>2K row baseline — min / sec (optional)</label>
+    <div class="row"><input id="a-row-m" type="number" inputmode="numeric" placeholder="min"/><input id="a-row-s" type="number" inputmode="numeric" placeholder="sec"/></div>
+    <label>Tape measurements (in, optional)</label>
+    <div class="row"><input id="a-m-waist" type="number" placeholder="waist"/><input id="a-m-arms" type="number" placeholder="arms"/><input id="a-m-calves" type="number" placeholder="calves"/></div>
+    <div class="row"><input id="a-m-thighs" type="number" placeholder="thighs"/><input id="a-m-chest" type="number" placeholder="chest"/></div>
+    <button class="primary" data-act="saveAssessment" style="margin-top:14px">Save baseline</button>
+  </div>`;
+
+SCREENS.history = () => {
+  const items = state.sessions.slice().sort((a,b)=>a.date<b.date?1:-1).map(s=>
+    `<div class="goal"><div class="meta"><b>${s.date}</b> <span class="muted">${s.focus||s.type||''}</span></div>
+     <div class="val">${s.completed?'✅':'—'} <span class="pill ${s.readiness||''}">${s.readiness||''}</span></div></div>`).join('');
+  return `<div class="card"><h2>Session history</h2>${items||'<p class="muted">No sessions yet.</p>'}</div>`;
+};
+
+// ---- actions ----
+ACTIONS.setReadiness = (btn) => {
+  const d = todayISO(), r = btn.dataset.r;
+  setState(s => {
+    let sess = s.sessions.find(x=>x.date===d);
+    if (!sess){ sess = { date:d, type:'', readiness:r, completed:false, entries:[] }; s.sessions.push(sess); }
+    sess.readiness = r;
+  });
+};
+
+ACTIONS.completeDay = () => {
+  const d = todayISO();
+  setState(s => {
+    const row = upsertTodayRow(s);
+    const firstCompletion = s.streak.lastDate !== d;   // idempotent: progress at most once per day
+    const sess = sessionForDay(s.program.weekTemplate, d, row.readiness||'green');
+    row.type = sess.type; row.focus = sess.focus; row.completed = true;
+    if (firstCompletion && !sess.autoregulated){
+      for (const ex of sess.exercises){
+        if (ex.kind!=='main') continue;
+        const e = row.entries.find(x=>x.key===ex.liftKey);
+        const presc = s.prescriptions[ex.liftKey];
+        if (e && presc && shouldProgress(presc, e.logged)){
+          presc.workingWeight = progressWeight(presc.workingWeight, presc.increment);
+        }
+        if (e){
+          const best = bestEst1RM(e.logged);
+          const g = s.goals.find(x=>x.key===ex.liftKey);
+          if (best!=null && g && (g.current==null || best>g.current)) g.current = best;
+        }
+      }
+    }
+    s.streak = streakUpdate(s.streak, d);
+  });
+};
+
+ACTIONS.logPrescribed = (btn) => {
+  const key = btn.dataset.key, name = btn.dataset.name;
+  setState(s => {
+    const row = upsertTodayRow(s);
+    const presc = s.prescriptions[key]; if (!presc) return;
+    let e = row.entries.find(x=>x.key===key);
+    if (!e){ e = { key, name, prescribed:{ weight:presc.workingWeight, sets:presc.sets, reps:presc.reps }, logged:[] }; row.entries.push(e); }
+    e.logged = Array.from({length:presc.sets}, () => ({ weight:presc.workingWeight, reps:presc.reps }));
+  });
+};
+
+ACTIONS.logSet = (btn) => {
+  const idx = btn.dataset.idx, key = btn.dataset.key, name = btn.dataset.name;
+  const w = Number(document.getElementById('lw-'+idx).value);
+  const r = Number(document.getElementById('lr-'+idx).value);
+  if (!(w>0) || !(r>0)) return;
+  setState(s => {
+    const row = upsertTodayRow(s);
+    let e = row.entries.find(x=>x.key===key);
+    if (!e){ e = { key, name, prescribed:null, logged:[] }; row.entries.push(e); }
+    e.logged.push({ weight:w, reps:r });
+  });
+};
+
+ACTIONS.addProtein = (b) => upsertFuel(r => { r.proteinGrams = Math.max(0, r.proteinGrams + Number(b.dataset.g)); });
+ACTIONS.addWater   = (b) => upsertFuel(r => { r.waterAmount  = Math.max(0, r.waterAmount  + Number(b.dataset.a)); });
+
+ACTIONS.logBodyweight = () => {
+  const v = Number(document.getElementById('bw-in').value);
+  if (!(v > 0)) return;
+  const d = todayISO();
+  setState(s => {
+    s.profile.bodyweightHistory = s.profile.bodyweightHistory.filter(x=>x.date!==d);
+    s.profile.bodyweightHistory.push({ date:d, lb:v });
+    s.profile.bodyweightHistory.sort((a,b)=>a.date<b.date?-1:1);
+    const g = s.goals.find(x=>x.key==='bodyweight'); g.current = v;
+  });
+};
+
+ACTIONS.saveAssessment = () => {
+  const d = todayISO();
+  const est = {};
+  for (const l of ASSESS_LIFTS){
+    const w = Number(document.getElementById('aw-'+l.key).value);
+    const r = Number(document.getElementById('ar-'+l.key).value);
+    const e = epley1RM(w, r); if (e!=null) est[l.key] = e;
+  }
+  const chin = Number(document.getElementById('a-chin').value);
+  const bw   = Number(document.getElementById('a-bw').value);
+  const al = Number(document.getElementById('a-ankle-l').value);
+  const ar = Number(document.getElementById('a-ankle-r').value);
+  const toSec = (mId,sId) => {
+    const m = Number(document.getElementById(mId).value), s = Number(document.getElementById(sId).value);
+    return (m>0 || s>0) ? (m*60 + s) : null;
+  };
+  const runSec = toSec('a-run-m','a-run-s'), rowSec = toSec('a-row-m','a-row-s');
+  const meas = { waist:'a-m-waist', arms:'a-m-arms', calves:'a-m-calves', thighs:'a-m-thighs', chest:'a-m-chest' };
+  const m = {}; for (const k in meas){ const v=Number(document.getElementById(meas[k]).value); if (v>0) m[k]=v; }
+  setState(s => {
+    s.baseline = { date:d, est1RMs:est, chinups:chin||null, run10kSec:runSec, rowSec };
+    if (!s.program.startDateISO) s.program.startDateISO = d;
+    for (const g of s.goals){
+      if (est[g.key] != null){ g.baseline = est[g.key]; g.current = est[g.key]; }
+    }
+    // seed calibrated working weights from estimated 1RMs
+    s.prescriptions = s.prescriptions || {};
+    for (const lk of Object.keys(est)){
+      const sc = schemeFor(s.program.weekTemplate, lk);
+      if (sc) s.prescriptions[lk] = { workingWeight: workingWeight(est[lk], sc.pct), sets:sc.sets, reps:sc.reps, increment:sc.increment };
+    }
+    if (chin){ const g=s.goals.find(x=>x.key==='chinups'); g.baseline=chin; g.current=chin; }
+    if (runSec){ const g=s.goals.find(x=>x.key==='run10k'); g.baseline=runSec; g.current=runSec; }
+    if (bw>0){
+      s.profile.bodyweightHistory = s.profile.bodyweightHistory.filter(x=>x.date!==d);
+      s.profile.bodyweightHistory.push({ date:d, lb:bw });
+      const g=s.goals.find(x=>x.key==='bodyweight'); g.baseline=bw; g.current=bw;
+    }
+    if (al||ar){ s.profile.ankleKneeToWall.push({ date:d, l:al||null, r:ar||null }); }
+    if (Object.keys(m).length){ s.profile.measurements.push({ date:d, ...m }); }
+  });
+  location.hash = 'goals';
+};
+
+ACTIONS.exportData = () => {
+  const blob = new Blob([storage.exportJSON(state)], { type:'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'fitness-' + todayISO() + '.json'; a.click();
+  URL.revokeObjectURL(url);
+};
+
+ACTIONS.importData = () => {
+  const txt = document.getElementById('import-box').value.trim(); if (!txt) return;
+  const prev = state;
+  try {
+    state = storage.importJSON(txt);   // throws on bad shape -> caught below, prev untouched
+    render();                          // render BEFORE save; if it throws, roll back & don't persist
+    storage.save(state);
+    alert('Imported ✔');
+  } catch (e){
+    state = prev;
+    alert('Import failed: ' + e.message);
+  }
+};
+
+render();
+
+})();</script>
+</body>
+</html>
