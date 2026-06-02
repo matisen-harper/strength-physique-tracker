@@ -77,10 +77,11 @@ const WEEK_TEMPLATE = [
   { dow:1, type:'lower', focus:'Lower — squat focus', easy:'Hips/ankle mobility + light goblet squats',
     exercises:[
       { name:'Back squat', kind:'main', liftKey:'squat', sets:5, reps:5, pct:0.70, increment:10 },
-      { name:'Hex-bar or DB RDL', kind:'accessory', sets:3, reps:8 },
+      { name:'Hex-bar or DB RDL (straps ok)', kind:'accessory', sets:3, reps:8 },
       { name:'Walking lunges / split squats', kind:'accessory', sets:3, reps:10, perLeg:true },
-      { name:'Calf raises', kind:'accessory', sets:4, reps:12 },
-      { name:'Hanging leg raises', kind:'accessory', sets:3, reps:12 },
+      { name:'Calf raises (bar on back / machine — keep grip out of it)', kind:'accessory', sets:4, reps:12 },
+      { name:'Lying leg raises / reverse crunch (ab straps if hanging)', kind:'accessory', sets:3, reps:12 },
+      { name:'Grip builder: dead hang or fat-grip/towel hold', kind:'accessory', sets:3, reps:'30–45s' },
     ] },
   { dow:2, type:'conditioning', focus:'Easy row/run + core', easy:'Zone-2 row 20 min + core',
     exercises:[
@@ -95,6 +96,7 @@ const WEEK_TEMPLATE = [
       { name:'DB lateral + rear-delt raises', kind:'accessory', sets:3, reps:15 },
       { name:'Turkish get-ups', kind:'accessory', sets:3, reps:3, perSide:true },
       { name:'Barbell curl', kind:'main', liftKey:'curl', sets:3, reps:8, pct:0.65, increment:5 },
+      { name:'Grip builder: dead hang or fat-grip/towel hold', kind:'accessory', sets:3, reps:'30–45s' },
     ] },
   { dow:4, type:'mobility', focus:'Mobility / ankle rehab + easy row', easy:'Ankle rehab protocol + easy row',
     exercises:[
@@ -104,18 +106,20 @@ const WEEK_TEMPLATE = [
     ] },
   { dow:5, type:'lower', focus:'Lower — deadlift focus (hex bar builder)', easy:'KB swings + carries (light)',
     exercises:[
-      { name:'Deadlift (straight bar)', kind:'main', liftKey:'deadlift', sets:3, reps:3, pct:0.80, increment:10 },
+      { name:'Deadlift (straight bar) — top sets beltless/no straps for grip; straps on back-offs', kind:'main', liftKey:'deadlift', sets:3, reps:3, pct:0.80, increment:10 },
       { name:'Front squat (ankle permitting)', kind:'main', liftKey:'frontSquat', sets:3, reps:5, pct:0.65, increment:5 },
       { name:'Nordic or band leg curls', kind:'accessory', sets:3, reps:8 },
-      { name:'Calf raises', kind:'accessory', sets:4, reps:12 },
+      { name:'Calf raises (bar on back / machine — keep grip out of it)', kind:'accessory', sets:4, reps:12 },
+      { name:'Grip builder: dead hang or fat-grip/towel hold', kind:'accessory', sets:3, reps:'30–45s' },
     ] },
   { dow:6, type:'upper', focus:'Upper — bench + pull focus', easy:'Pull-up practice + band rows',
     exercises:[
       { name:'Bench press', kind:'main', liftKey:'bench', sets:5, reps:5, pct:0.70, increment:5 },
-      { name:'Barbell or DB rows', kind:'accessory', sets:4, reps:8 },
+      { name:'Barbell or DB rows (straps ok)', kind:'accessory', sets:4, reps:8 },
       { name:'Incline DB press', kind:'accessory', sets:3, reps:10 },
       { name:'DB / hammer curls', kind:'accessory', sets:3, reps:10 },
       { name:'Face pulls', kind:'accessory', sets:3, reps:15 },
+      { name:'Grip builder: dead hang or fat-grip/towel hold', kind:'accessory', sets:3, reps:'30–45s' },
     ] },
 ];
 function defaultState() {
@@ -302,10 +306,15 @@ const SCHEMA = 2;
 function migrate(state) {
   if (!state || typeof state !== 'object') return state;
   if (state.schemaVersion === 1) {
-    state.program = state.program || {};
-    state.program.weekTemplate = structuredClone(WEEK_TEMPLATE); // rebuild with structured exercises
     if (!state.prescriptions || typeof state.prescriptions !== 'object') state.prescriptions = {};
     state.schemaVersion = 2;
+  }
+  // The weekly template is program *content* (code), not user data. Always refresh it from
+  // the current build so program updates (new exercises, grip work, etc.) reach existing
+  // users without a schema bump. User data (goals, sessions, streak, prescriptions,
+  // nutrition, profile, program.phase/startDateISO) is preserved.
+  if (state.program && typeof state.program === 'object') {
+    state.program.weekTemplate = structuredClone(WEEK_TEMPLATE);
   }
   return state;
 }
