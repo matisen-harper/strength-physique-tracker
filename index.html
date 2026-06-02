@@ -133,6 +133,7 @@ function defaultState() {
     sessions:  [],
     streak:    { current:0, longest:0, lastDate:null },
     nutrition: { proteinTarget:188, waterTarget:128, waterUnit:'oz', glassSize:16, bottleSize:32, log:[] },
+    backup:    { lastExportDate:null },
   };
 }
 
@@ -316,6 +317,7 @@ function migrate(state) {
   if (state.program && typeof state.program === 'object') {
     state.program.weekTemplate = structuredClone(WEEK_TEMPLATE);
   }
+  if (!state.backup || typeof state.backup !== 'object') state.backup = { lastExportDate: null };
   return state;
 }
 
@@ -388,7 +390,14 @@ const ACTIONS = {};
 function render(){
   const r = route();
   document.getElementById('streak-chip').textContent = '🔥 ' + state.streak.current;
-  document.getElementById('app').innerHTML = (SCREENS[r] || SCREENS.today)();
+  const needsBackup = !state.backup || state.backup.lastExportDate !== todayISO();
+  const banner = needsBackup
+    ? `<div class="card" style="border:1px solid var(--accent)">
+         <b>⬇️ Back up today</b>
+         <p class="muted" style="margin:6px 0 10px">Save today's data off your phone, then send it to me. Protects your streak &amp; lifts if you ever lose the device.</p>
+         <button class="primary" data-act="exportData">Back up now</button>
+       </div>` : '';
+  document.getElementById('app').innerHTML = banner + (SCREENS[r] || SCREENS.today)();
   const tb = document.getElementById('tabbar');
   tb.innerHTML = TABS.map(t =>
     `<button data-go="${t.id}" class="${r===t.id?'active':''}"><span>${t.icon}</span>${t.label}</button>`).join('');
@@ -766,6 +775,7 @@ ACTIONS.exportData = () => {
   const a = document.createElement('a');
   a.href = url; a.download = 'fitness-' + todayISO() + '.json'; a.click();
   URL.revokeObjectURL(url);
+  setState(s => { s.backup = s.backup || {}; s.backup.lastExportDate = todayISO(); }); // clears the daily nudge
 };
 
 ACTIONS.importData = () => {
